@@ -1,0 +1,18 @@
+# 仅同步用户授权的文档与 UE 工程资产
+/*
+!文档/
+!我的项目/
+!/.gitignore
+
+# 文档编辑器临时锁文件与用户自建空文档
+~$*
+文档/游戏内容简介.docx
+
+# UE 派生与缓存目录
+我的项目/Saved/
+我的项目/Intermediate/
+我的项目/DerivedDataCache/
+我的项目/Binaries/
+
+# 含 AndroidFileServer SecurityToken，禁止入库
+我的项目/Config/DefaultEngine.ini
