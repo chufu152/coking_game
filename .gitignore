@@ -13,6 +13,7 @@
 我的项目/Intermediate/
 我的项目/DerivedDataCache/
 我的项目/Binaries/
+我的项目/Build/
 
 # Config/DefaultEngine.ini 入库（物理预测配置随工程同步）；AndroidFileServer 的 SecurityToken 行已移除，禁止再加回
 
