@@ -18,7 +18,7 @@
   - `BP_CanteenHandProp`（手持物/双手展示）、`BP_CanteenMarker`（工位浮标）。
   - `BP_FirstPersonCharacter`（模板角色，`/Script/Engine.Character`）：Enhanced Input 移动/视角/跳跃；新增 `ReceiveBeginPlay` 隐藏 `FirstPersonMesh`；`CharacterMesh0` 保持 `OwnerNoSee`。
 - **美术/音频现状**：Poly Haven CC0 5 件（木箱、案板、木桶、苹果/番茄、红薯/土豆）；25 个纯色 `MI_*` + 1 主材质；16 个合成短音 `S_*`；其余场景/工具/食材是 Cube/Cylinder/球/色块；学生为 Manny/Quinn 静态；HUD 为 `PrintString` 文本；无 VFX、无 UMG、无正式动作。
-- **本轮已修复与验证（2026-12-26）**：补辣椒箱实体（94→98 Actor）；GM/PC 提示文字节流（`HudTimer`，0.15s）；默认启动地图与 GameMode 写入 `DefaultEngine.ini`；`DefaultGame.ini` 加 `DirectoriesToAlwaysCook=/Game/Canteen` 与 `bUseZenStore=False`；**Cook 实测 677 包、0 error、退出码 0**；**菜谱/食材规则数据表化**（`DT_Recipes` / `DT_Ingredients` + `S_CanteenRecipeRow` / `S_CanteenIngredientRow`，`StartRound` 与 `DoInteract` 料箱拾取改为查表）；自动化回归 相机链路 23/23、三关全流程 193/193、数据表测试 13/13、辣椒箱拾取 10/10。
+- **本轮已修复与验证（2026-12-26）**：补辣椒箱实体（94→98 Actor）；GM/PC 提示文字节流（`HudTimer`，0.15s）；默认启动地图与 GameMode 写入 `DefaultEngine.ini`；`DefaultGame.ini` 加 `DirectoriesToAlwaysCook=/Game/Canteen` 与 `bUseZenStore=False`；**Cook 实测 0 error、退出码 0**；**规则数据表化**：菜谱/食材（`DT_Recipes` / `DT_Ingredients`）＋数值配置（`DT_Balance`）；自动化回归 相机链路 23/23、三关全流程 193/193、数据表测试 13/13、9 关六菜轮转 82/82、辣椒箱拾取 10/10。
 
 ---
 
@@ -39,6 +39,7 @@
   - `S_CanteenIngredientRow`（`Label/CutNeed`）+ `DT_Ingredients`（行名 = 料箱工位 `Tomato…Chili`）。
   - `StartRound`：`RecipeIndex → Conv_IntToString → Conv_StringToName → |GetDataTableRow(DT_Recipes) → break S_CanteenRecipeRow` 写入 6 个 GM 字段；`DoInteract` 料箱分支：`HeldKind=Station`，Label/CutNeed 从 `DT_Ingredients` 行读取。
   - `StationOf` 的工位坐标/半径仍保留在代码中（属建模美术冻结契约：不改坐标）；后续可扩展 `UnlockDay/Icon/Mesh` 等字段。
+  - **数值配置表 `DT_Balance`（行 `Default`）**：`S_CanteenBalanceRow`（18 字段）→ `PrepTime 70 / CookTime 60 / ServeTime 110 / SettleTime 8 / DaySettleTime 8 / ArrivalInterval 12 / FirstArrivalDelay 4 / TossWindow 0.4 / TossStep 25 / PackPrice 3 / Rent 30 / SmallServePenalty 2 / SmallServeRatio 0.5 / ShakeDropPenalty 1 / MaxWaiting 3 / MaxDays 7 / StudentsPerRound 8 / PortionsPerPot 8`。`ReceiveBeginPlay` 查表写回 18 个 GM 变量（`DayIndex/RoundIndex/Money/TotalNet/RunTime` 仍初始化复位）；`StartRound/StartCook/StartServe/StartSettle/FinishDay/Tick/DoInteract/DoSecondary` 的时长、租金、打包价、小份比例/罚款、抖勺罚款、颠勺窗口/步长、等待上限均改读这些变量。调平衡只需改表；提示文案中的“4 次/每下+25%”为展示文本，改 `TossStep` 时需同步改文案。
 - **状态分层（联机前置）**：
   - `GameState`：Phase、PhaseTimeLeft、菜谱、锅进度、桶份数、学生计数、今日/累计钱等**共享状态**。
   - `PlayerState` / 角色组件：每个玩家的 `HeldKind/Label/Stage/Cuts/CutNeed/Portion`、岗位权限、贡献值。
@@ -144,10 +145,15 @@
    - 新建 `/Game/Canteen/Data/S_CanteenRecipeRow`、`S_CanteenIngredientRow`（UDS）与 `DT_Recipes`（行 `"0"`～`"5"`，字段 DishName/ReqA/ReqACount/ReqB/ReqBCount/DishPrice = 12/16/10/20/12/9）、`DT_Ingredients`（行 Tomato/Egg/Celery/Meat/Potato/Cauliflower/GreenBean/Chili，字段 Label/CutNeed = 西红柿3/鸡蛋2/芹菜2/肉3/土豆3/菜花2/豆角2/辣椒2）。UDS 初始默认 `MemberVar_0` 布尔字段无法移除，忽略即可；字段类型名用 `int` 而非 `Integer`。
    - `StartRound` 改为查 `DT_Recipes`（`RecipeIndex → Conv_IntToString → Conv_StringToName → |GetDataTableRow → break`）；`DoInteract` 料箱分支改为 `HeldKind=Station`、`HeldLabel/HeldCutNeed` 查 `DT_Ingredients`，生成器 `gm_action_dsl.py` 已同步。
    - 新测试 `m5_dt_test.py`：菜谱 6 项 + 西红柿/放回/辣椒 7 项 = **13/13**；回归相机链路 23/23、三关全流程 193/193 全过；临时探针函数 `ProbeDT` 与调试变量已移除，蓝图落盘 dirty=0。
+8. **数值配置数据表化（2026-12-26 再续）**：
+   - 新建 `S_CanteenBalanceRow` + `DT_Balance`（行 `Default`，18 字段：PrepTime 70 / CookTime 60 / ServeTime 110 / SettleTime 8 / DaySettleTime 8 / ArrivalInterval 12 / FirstArrivalDelay 4 / TossWindow 0.4 / TossStep 25 / PackPrice 3 / Rent 30 / SmallServePenalty 2 / SmallServeRatio 0.5 / ShakeDropPenalty 1 / MaxWaiting 3 / MaxDays 7 / StudentsPerRound 8 / PortionsPerPot 8）。
+   - GM 新增 14 个变量；`ReceiveBeginPlay` 首行查 `DT_Balance` 并写回全部配置；`StartRound/StartCook/StartServe/StartSettle/FinishDay/Tick/DoInteract/DoSecondary` 中的时长、到达节奏、等待上限、打包价、租金、小份比例与罚款、抖勺罚款、颠勺窗口/步长改为读变量；`gm_tick_v2.py` 与 `gm_action_dsl.py` 已同步。提示文案中“4 次/每下 +25%”仍为固定文本，改 `TossStep` 需同步改文案。
+   - 运行时验证：PIE 启动后 GM 18 个配置值全部等于表值；新测试 `m5_all_recipes_test.py` 通过 9 次阶段超时推进 3 天 × 3 关，校验 6 道菜（含第 2/3 天红烧肉/土豆炖豆角/清炒菜花与前 3 道回绕）名称/用料/价格共 **82/82** 通过；回归 `m5_dt_test` 13/13、`m2_pc_path` 23/23、`m2_play_e2e` 193/193 全过；调试变量已移除，dirty=0。Cook 复测：**Packages Cooked 690 / Total 697，0 error，1 warning（EOS 中文工程名），退出码 0**。
 
 ## 五、尚未解决 / 后续待办
 
 - `StationOf` 工位坐标/半径仍为代码内常量（按冻结契约未迁表）；如后续要做关卡换皮/多店铺，可再迁移到配置表。
+- `DT_Balance` 目前是占位默认值（70/60/110s、8 人等）；A4 要求的具体数值仍待团建/实测后只改表即可，无需改蓝图。
 - P0 动作/模型重建与 UMG 替换（建模与美术侧按《建模与美术落地执行步骤.md》推进；逻辑侧保持挂点、坐标、`HeldKind` 枚举不变）。
 - 完整 `BuildCookRun` / Stage（编译可执行文件并生成发布目录）未执行：Cook 已通过，但生成游戏 exe 需要本机具备对应工程工具链；发布前在打包机补一次。
 - 多人（M3/M4）状态分层与联机（`GameState`/`PlayerState` 迁移、RPC、双客户端实测）；M0 遗留（微信语音、表情/文字 UMG、ack 回滚）。
