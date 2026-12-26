@@ -18,7 +18,7 @@
   - `BP_CanteenHandProp`（手持物/双手展示）、`BP_CanteenMarker`（工位浮标）。
   - `BP_FirstPersonCharacter`（模板角色，`/Script/Engine.Character`）：Enhanced Input 移动/视角/跳跃；新增 `ReceiveBeginPlay` 隐藏 `FirstPersonMesh`；`CharacterMesh0` 保持 `OwnerNoSee`。
 - **美术/音频现状**：Poly Haven CC0 5 件（木箱、案板、木桶、苹果/番茄、红薯/土豆）；25 个纯色 `MI_*` + 1 主材质；16 个合成短音 `S_*`；其余场景/工具/食材是 Cube/Cylinder/球/色块；学生为 Manny/Quinn 静态；HUD 为 `PrintString` 文本；无 VFX、无 UMG、无正式动作。
-- **本轮已修复与验证（2026-12-26）**：补辣椒箱实体（94→98 Actor）并实测拾取 Chili 10/10；GM/PC 提示文字节流（`HudTimer`，0.15s）；默认启动地图与 GameMode 写入 `DefaultEngine.ini`；`DefaultGame.ini` 加 `DirectoriesToAlwaysCook=/Game/Canteen` 与 `bUseZenStore=False`；**Cook 实测 677 包、0 error、退出码 0**（`Success - 0 error(s), 1 warning(s)`，输出 242 MB / 1460 文件）；自动化回归 相机链路 23/23、三关全流程 193/193。
+- **本轮已修复与验证（2026-12-26）**：补辣椒箱实体（94→98 Actor）；GM/PC 提示文字节流（`HudTimer`，0.15s）；默认启动地图与 GameMode 写入 `DefaultEngine.ini`；`DefaultGame.ini` 加 `DirectoriesToAlwaysCook=/Game/Canteen` 与 `bUseZenStore=False`；**Cook 实测 677 包、0 error、退出码 0**；**菜谱/食材规则数据表化**（`DT_Recipes` / `DT_Ingredients` + `S_CanteenRecipeRow` / `S_CanteenIngredientRow`，`StartRound` 与 `DoInteract` 料箱拾取改为查表）；自动化回归 相机链路 23/23、三关全流程 193/193、数据表测试 13/13、辣椒箱拾取 10/10。
 
 ---
 
@@ -34,7 +34,11 @@
 
 现状是所有规则与状态都塞在 `BP_CanteenGameMode`。往下的建议分层：
 
-- **数据外置**：建 `DT_Recipes`（DishId、DishName、ReqA、ReqACount、ReqB、ReqBCount、Price、UnlockDay）与 `DT_Ingredients`（Id、Label、CutNeed、CrateX、CrateY、Icon、Mesh）；将 `StartRound` 的 if/elif 链、`CRATE_LABELS`、`StationOf` 的料箱坐标改为查表。
+- **数据外置（菜谱/食材已落地）**：
+  - `Content/Canteen/Data/S_CanteenRecipeRow`（UDS：`DishName/ReqA/ReqACount/ReqB/ReqBCount/DishPrice`，引擎保留默认 `MemberVar_0` 不使用）+ `DT_Recipes`（行名 `"0"`～`"5"` = 6 道菜，数值 12/16/10/20/12/9）。
+  - `S_CanteenIngredientRow`（`Label/CutNeed`）+ `DT_Ingredients`（行名 = 料箱工位 `Tomato…Chili`）。
+  - `StartRound`：`RecipeIndex → Conv_IntToString → Conv_StringToName → |GetDataTableRow(DT_Recipes) → break S_CanteenRecipeRow` 写入 6 个 GM 字段；`DoInteract` 料箱分支：`HeldKind=Station`，Label/CutNeed 从 `DT_Ingredients` 行读取。
+  - `StationOf` 的工位坐标/半径仍保留在代码中（属建模美术冻结契约：不改坐标）；后续可扩展 `UnlockDay/Icon/Mesh` 等字段。
 - **状态分层（联机前置）**：
   - `GameState`：Phase、PhaseTimeLeft、菜谱、锅进度、桶份数、学生计数、今日/累计钱等**共享状态**。
   - `PlayerState` / 角色组件：每个玩家的 `HeldKind/Label/Stage/Cuts/CutNeed/Portion`、岗位权限、贡献值。
@@ -136,10 +140,14 @@
 4. **Cook 实测（打包资源收集验证）**：首次 Cook 退出码 1、687 条 `LogZenStoreWriter` 404 —— 根因是中文工程目录名导致 Zen Cook Store 的 oplog 路由失败（Cook 实际已完成 677 包）。在 `DefaultGame.ini` 的 `[/Script/UnrealEd.ProjectPackagingSettings]` 增加 `bUseZenStore=False` 后重跑：`Packages Cooked: 677, Incrementally Skipped: 0, Skipped by Platform: 7, Total Packages: 684`、`Success - 0 error(s), 1 warning(s)`、退出码 0；产物 `我的项目/Saved/Cooked/Windows/...` 242 MB / 1460 文件（`Saved/` 已被 git 忽略）。唯一警告 `LogEOSShared: ProductName=我的项目 contains invalid characters`（EOS 在线服务不用于本作局域网，可忽略）。
 5. **自动化回归（改动后复测）**：相机交互链路 23/23；三关全流程 193/193；新增辣椒箱拾取测试 10/10（4 个实体存在、初始空手、相机前向对准 (80,−150) 按 E → `HeldKind=Chili`、`HeldLabel=辣椒`、`HeldCutNeed=2`）。测试用 `m3_debug_on.py` 临时注入调试变量，测完用 `m3_debug_off.py` 移除，已确认生产蓝图无 `Debug*` 变量、无脏包。
 6. **打包目录保护**：`Config/DefaultGame.ini` 加 `DirectoriesToAlwaysCook=/Game/Canteen` 与 `bUseZenStore=False`，降低按字符串路径引用资产在打包后缺失的风险。
+7. **菜谱/食材规则数据表化（2026-12-26 续）**：
+   - 新建 `/Game/Canteen/Data/S_CanteenRecipeRow`、`S_CanteenIngredientRow`（UDS）与 `DT_Recipes`（行 `"0"`～`"5"`，字段 DishName/ReqA/ReqACount/ReqB/ReqBCount/DishPrice = 12/16/10/20/12/9）、`DT_Ingredients`（行 Tomato/Egg/Celery/Meat/Potato/Cauliflower/GreenBean/Chili，字段 Label/CutNeed = 西红柿3/鸡蛋2/芹菜2/肉3/土豆3/菜花2/豆角2/辣椒2）。UDS 初始默认 `MemberVar_0` 布尔字段无法移除，忽略即可；字段类型名用 `int` 而非 `Integer`。
+   - `StartRound` 改为查 `DT_Recipes`（`RecipeIndex → Conv_IntToString → Conv_StringToName → |GetDataTableRow → break`）；`DoInteract` 料箱分支改为 `HeldKind=Station`、`HeldLabel/HeldCutNeed` 查 `DT_Ingredients`，生成器 `gm_action_dsl.py` 已同步。
+   - 新测试 `m5_dt_test.py`：菜谱 6 项 + 西红柿/放回/辣椒 7 项 = **13/13**；回归相机链路 23/23、三关全流程 193/193 全过；临时探针函数 `ProbeDT` 与调试变量已移除，蓝图落盘 dirty=0。
 
 ## 五、尚未解决 / 后续待办
 
-- `GameMode` 规则迁移到 `DT_Recipes / DT_Ingredients` 数据表（含 `StationOf`/`DoInteract` 重构）；未动，避免影响已回归通过的规则链。
+- `StationOf` 工位坐标/半径仍为代码内常量（按冻结契约未迁表）；如后续要做关卡换皮/多店铺，可再迁移到配置表。
 - P0 动作/模型重建与 UMG 替换（建模与美术侧按《建模与美术落地执行步骤.md》推进；逻辑侧保持挂点、坐标、`HeldKind` 枚举不变）。
 - 完整 `BuildCookRun` / Stage（编译可执行文件并生成发布目录）未执行：Cook 已通过，但生成游戏 exe 需要本机具备对应工程工具链；发布前在打包机补一次。
 - 多人（M3/M4）状态分层与联机（`GameState`/`PlayerState` 迁移、RPC、双客户端实测）；M0 遗留（微信语音、表情/文字 UMG、ack 回滚）。
