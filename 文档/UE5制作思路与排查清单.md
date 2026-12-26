@@ -18,7 +18,7 @@
   - `BP_CanteenHandProp`（手持物/双手展示）、`BP_CanteenMarker`（工位浮标）。
   - `BP_FirstPersonCharacter`（模板角色，`/Script/Engine.Character`）：Enhanced Input 移动/视角/跳跃；新增 `ReceiveBeginPlay` 隐藏 `FirstPersonMesh`；`CharacterMesh0` 保持 `OwnerNoSee`。
 - **美术/音频现状**：Poly Haven CC0 5 件（木箱、案板、木桶、苹果/番茄、红薯/土豆）；25 个纯色 `MI_*` + 1 主材质；16 个合成短音 `S_*`；其余场景/工具/食材是 Cube/Cylinder/球/色块；学生为 Manny/Quinn 静态；HUD 为 `PrintString` 文本；无 VFX、无 UMG、无正式动作。
-- **已完成本轮修复**：补辣椒箱实体（94→98 Actor）、GM/PC 提示文字节流（`HudTimer`，0.15s 刷新一次）、`DefaultGame.ini` 增加 `/Game/Canteen` 强制进 Cook。
+- **本轮已修复与验证（2026-12-26）**：补辣椒箱实体（94→98 Actor）并实测拾取 Chili 10/10；GM/PC 提示文字节流（`HudTimer`，0.15s）；默认启动地图与 GameMode 写入 `DefaultEngine.ini`；`DefaultGame.ini` 加 `DirectoriesToAlwaysCook=/Game/Canteen` 与 `bUseZenStore=False`；**Cook 实测 677 包、0 error、退出码 0**（`Success - 0 error(s), 1 warning(s)`，输出 242 MB / 1460 文件）；自动化回归 相机链路 23/23、三关全流程 193/193。
 
 ---
 
@@ -116,6 +116,7 @@
 | glTF 模型比例/朝向不对 | 导入单位/轴向差异 | 导入后看 bounds 与 pivot，在关卡里校正缩放/旋转（Poly Haven 套件当前是手工缩放对齐） |
 | 掉帧卡顿 | 多盏动态灯 + 全动态天光 + 实时捕获 + PrintString | `stat unit` 分离 GPU/Game/帧时间；优先关补光阴影、降实时捕获；静态件后回烘焙；粒子控制并发与粒子上限 |
 | 打包后场景空/生成物丢失 | 蓝图用字符串路径（`SpawnActorFromClass`、材质、音效）引用的资产不自动进 Cook | 本轮已在 `Config/DefaultGame.ini` 加 `[/Script/UnrealEd.ProjectPackagingSettings]` `+DirectoriesToAlwaysCook=(Path="/Game/Canteen")`；或改用直接/软引用；打包后跑 `-game` 冒烟 |
+| Cook 大量 `LogZenStoreWriter` 404、退出码 1 | UE 5.9 Zen Cook Store 的 oplog 路由不接受中文工程目录名（`/prj/我的项目...` → 404 No suitable route）；包其实已 Cook 完（677/684） | 本轮已在 `DefaultGame.ini` 设 `bUseZenStore=False` 回退文件系统输出；重跑后 `Success - 0 error(s), 1 warning(s)`、退出码 0（仅剩 `LogEOSShared: ProductName=我的项目 contains invalid characters`，局域网可忽略） |
 | 音效不响 | 资产路径为空、SoundClass 被静音、并发被抢 | 检查 `GM.Sfx(Id)` 路径与 `/Game/Canteen/Audio/S_*`；避免同帧重复播放同一 2D 音 |
 | 动画不播/卡住 | 蒙太奇或状态机被规则阻塞；资产未引用 | 规则判定与表现解耦，不要等动画结束再改状态；确认 AnimBP 资产已设置且在打包目录内 |
 
@@ -127,15 +128,18 @@
 
 ---
 
-## 四、本轮已经解决的问题（2026-12-26）
+## 四、本轮已解决与验证（2026-12-26）
 
 1. **辣椒箱缺失**：关卡原来只有规则坐标 (80,−150) 的 Chili 站点而没有实体。已补 4 个 Actor：`Crate_Chili`（Cube + MI_Chili，(70,−155,58)，scale 0.17/0.17/0.15）、`Produce_Chili_b`（(90,−154,58)，0.16/0.16/0.14）、`Produce_Chili_c`（(80,−142,58)，0.15/0.15/0.13）、`CrateWood_Chili`（`wooden_crate_01`，(80,−150,20)，0.82/1.25/1.25），与 GreenBean 一组摆法一致；关卡 94→98 Actor，已落盘。
 2. **每帧 PrintString 刷屏**：`BP_CanteenGameMode` 与 `BP_CanteenPC` 新增 Float `HudTimer`；GM 的 HUD+操作栏、PC 的瞄准+流程+目标提示改为每 0.15s 刷新一次（显示时长 0.25–0.3s，视觉不闪烁）；PIE 实测计时器在 0.15s 循环、HUD 正常显示、无运行时错误。
-3. **打包目录保护**：`Config/DefaultGame.ini` 加 `DirectoriesToAlwaysCook=/Game/Canteen`，降低按字符串路径引用资产在打包后缺失的风险。
+3. **默认启动入口**：`Config/DefaultEngine.ini` 增加 `[/Script/EngineSettings.GameMapsSettings]`：`EditorStartupMap` / `GameDefaultMap` = `/Game/Canteen/Maps/L_Canteen_BigPot.L_Canteen_BigPot`，`GlobalDefaultGameMode` = `/Game/Canteen/Core/BP_CanteenGameMode.BP_CanteenGameMode_C`；`DefaultEditor.ini` 的 `SimpleMapName` 从模板示例地图（工程内不存在）改为食堂地图。启动编辑器/独立游戏默认直接进食堂关卡。
+4. **Cook 实测（打包资源收集验证）**：首次 Cook 退出码 1、687 条 `LogZenStoreWriter` 404 —— 根因是中文工程目录名导致 Zen Cook Store 的 oplog 路由失败（Cook 实际已完成 677 包）。在 `DefaultGame.ini` 的 `[/Script/UnrealEd.ProjectPackagingSettings]` 增加 `bUseZenStore=False` 后重跑：`Packages Cooked: 677, Incrementally Skipped: 0, Skipped by Platform: 7, Total Packages: 684`、`Success - 0 error(s), 1 warning(s)`、退出码 0；产物 `我的项目/Saved/Cooked/Windows/...` 242 MB / 1460 文件（`Saved/` 已被 git 忽略）。唯一警告 `LogEOSShared: ProductName=我的项目 contains invalid characters`（EOS 在线服务不用于本作局域网，可忽略）。
+5. **自动化回归（改动后复测）**：相机交互链路 23/23；三关全流程 193/193；新增辣椒箱拾取测试 10/10（4 个实体存在、初始空手、相机前向对准 (80,−150) 按 E → `HeldKind=Chili`、`HeldLabel=辣椒`、`HeldCutNeed=2`）。测试用 `m3_debug_on.py` 临时注入调试变量，测完用 `m3_debug_off.py` 移除，已确认生产蓝图无 `Debug*` 变量、无脏包。
+6. **打包目录保护**：`Config/DefaultGame.ini` 加 `DirectoriesToAlwaysCook=/Game/Canteen` 与 `bUseZenStore=False`，降低按字符串路径引用资产在打包后缺失的风险。
 
 ## 五、尚未解决 / 后续待办
 
-- `GameMode` 规则迁移到 `DT_Recipes / DT_Ingredients` 数据表（含 `StationOf`/`DoInteract` 重构）。
-- P0 动作重建（手部骨骼 + 蒙太奇 + 道具动画）与正式模型/UMG 替换。
-- 真正执行一次 `Package Project` 冒烟（需打包环境与时间，当前只做了配置层保护）。
-- 多人（M3/M4）状态迁移与联机测试；M0 遗留（微信语音、表情/文字 UMG、ack 回滚）。
+- `GameMode` 规则迁移到 `DT_Recipes / DT_Ingredients` 数据表（含 `StationOf`/`DoInteract` 重构）；未动，避免影响已回归通过的规则链。
+- P0 动作/模型重建与 UMG 替换（建模与美术侧按《建模与美术落地执行步骤.md》推进；逻辑侧保持挂点、坐标、`HeldKind` 枚举不变）。
+- 完整 `BuildCookRun` / Stage（编译可执行文件并生成发布目录）未执行：Cook 已通过，但生成游戏 exe 需要本机具备对应工程工具链；发布前在打包机补一次。
+- 多人（M3/M4）状态分层与联机（`GameState`/`PlayerState` 迁移、RPC、双客户端实测）；M0 遗留（微信语音、表情/文字 UMG、ack 回滚）。
